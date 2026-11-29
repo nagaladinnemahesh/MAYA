@@ -7,6 +7,9 @@ from tools.application_manager import ApplicationManager
 from tools.web_tools import WebTools
 from core.response_formatter import ResponseFormatter
 from core.confirmation_manager import ConfirmationManager
+import os
+from pathlib import Path
+from tools.screenshot_manager import ScreenshotManager
 
 
 class CommandProcessor:
@@ -19,6 +22,7 @@ class CommandProcessor:
         self.monitor = SystemMonitor()
         self.process_monitor = ProcessMonitor()
         self.formatter = ResponseFormatter()
+        self.screenshot = ScreenshotManager()
         self.web = WebTools()
         self.application_manager = ApplicationManager()
         self.confirmation_manager = ConfirmationManager(
@@ -72,6 +76,13 @@ class CommandProcessor:
                 "Sir, the previous action has been cancelled. "
                 "Please repeat your new command."
             )
+        
+        screenshot_response = self.process_screenshot_command(
+            command
+        )
+
+        if screenshot_response is not None:
+            return screenshot_response
         
         
         audio_response = self.process_audio_command(command)
@@ -483,3 +494,177 @@ class CommandProcessor:
             )
 
         return f"System volume is now {volume} percent, sir."
+    
+    def process_screenshot_command(self, command):
+
+        if command in [
+            "take a screenshot",
+            "take screenshot",
+            "capture full screen",
+            "capture screenshot"
+        ]:
+
+            result = self.screenshot.capture_full_screen()
+
+            return self.format_screenshot_response(result)
+
+        elif command.startswith("capture monitor "):
+
+            match = re.fullmatch(
+                r"capture monitor (\d{1,3})",
+                command
+            )
+
+            if match is None:
+                return "Sir, please provide a valid monitor number."
+
+            monitor_index = int(match.group(1))
+
+            result = self.screenshot.capture_monitor(
+                monitor_index
+            )
+
+            return self.format_screenshot_response(result)
+
+        elif command in [
+            "how many monitors",
+            "monitor count"
+        ]:
+
+            count = self.screenshot.get_monitor_count()
+
+            if count is None:
+                return "Sir, I was unable to detect the monitors."
+
+            return f"Sir, there are {count} physical monitors detected."
+
+        elif command == "monitor information":
+
+            monitors = self.screenshot.get_monitors()
+
+            if monitors is None:
+                return "Sir, monitor information is unavailable."
+
+            information = []
+
+            for monitor in monitors:
+
+                if monitor["index"] == 0:
+                    continue
+
+                information.append(
+                    f"Monitor {monitor['index']} has a "
+                    f"resolution of {monitor['width']} "
+                    f"by {monitor['height']} pixels."
+                )
+
+            if not information:
+                return "Sir, no physical monitors were detected."
+
+            return "Sir, " + " ".join(information)
+
+        elif command in [
+            "how many screenshots",
+            "screenshot count"
+        ]:
+
+            count = self.screenshot.get_screenshot_count()
+
+            if count is None:
+                return "Sir, I was unable to count the screenshots."
+
+            return f"Sir, there are {count} saved screenshots."
+
+        elif command == "screenshot storage":
+
+            storage = self.screenshot.get_storage_usage()
+
+            if storage is None:
+                return "Sir, screenshot storage information is unavailable."
+
+            return (
+                f"Sir, {storage['screenshot_count']} screenshots "
+                f"are occupying {storage['total_mb']} megabytes "
+                "of storage."
+            )
+
+        elif command == "latest screenshot":
+
+            screenshot = self.screenshot.get_latest_screenshot()
+
+            if screenshot is None:
+                return "Sir, no latest screenshot is available."
+
+            return (
+                "Sir, the latest screenshot is "
+                f"{screenshot['filename']}."
+            )
+
+        elif command == "open screenshot folder":
+
+            try:
+
+                directory = Path(
+                    self.screenshot.get_screenshot_directory()
+                )
+
+                directory.mkdir(
+                    parents=True,
+                    exist_ok=True
+                )
+
+                os.startfile(str(directory))
+
+                return "Opening the screenshot folder, sir."
+
+            except Exception as error:
+
+                print(f"Screenshot folder error: {error}")
+
+                return "Sir, I was unable to open the screenshot folder."
+
+        elif command == "open latest screenshot":
+
+            screenshot = self.screenshot.get_latest_screenshot()
+
+            if screenshot is None:
+                return "Sir, no latest screenshot is available."
+
+            try:
+
+                os.startfile(screenshot["filepath"])
+
+                return "Opening the latest screenshot, sir."
+
+            except Exception as error:
+
+                print(f"Screenshot opening error: {error}")
+
+                return "Sir, I was unable to open the screenshot."
+
+        return None
+    
+    def format_screenshot_response(self, result):
+
+        if not result["success"]:
+
+            print(f"Screenshot error: {result['error']}")
+
+            return (
+                "Sir, screenshot capture failed. "
+                f"{result['error']}"
+            )
+
+        if result["monitor_index"] == 0:
+
+            target = "full screen"
+
+        else:
+
+            target = f"monitor {result['monitor_index']}"
+
+        return (
+            f"Sir, I have successfully captured {target} "
+            f"at {result['width']} by {result['height']} "
+            "pixels and saved the screenshot."
+        )

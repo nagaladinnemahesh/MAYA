@@ -1,4 +1,5 @@
-
+import re
+from tools.audio_manager import AudioManager
 from tools.system_tools import SystemTools
 from tools.system_monitor import SystemMonitor
 from tools.process_monitor import ProcessMonitor
@@ -14,6 +15,7 @@ class CommandProcessor:
             self):
 
         self.system = SystemTools()
+        self.audio = AudioManager()
         self.monitor = SystemMonitor()
         self.process_monitor = ProcessMonitor()
         self.formatter = ResponseFormatter()
@@ -70,6 +72,12 @@ class CommandProcessor:
                 "Sir, the previous action has been cancelled. "
                 "Please repeat your new command."
             )
+        
+        
+        audio_response = self.process_audio_command(command)
+
+        if audio_response is not None:
+            return audio_response
 
         # Website control
 
@@ -369,3 +377,109 @@ class CommandProcessor:
             )
 
         return "Sir, this action is not supported."
+    
+    def process_audio_command(self, command):
+
+        if command in [
+            "current volume",
+            "what is the current volume",
+            "check volume"
+        ]:
+
+            volume = self.audio.get_volume()
+
+            if volume is None:
+                return "Sir, I was unable to retrieve the system volume."
+
+            return f"Sir, the current system volume is {volume} percent."
+
+        elif command == "mute volume":
+
+            if self.audio.mute():
+                return "System audio muted, sir."
+
+            return "Sir, I was unable to mute the system audio."
+
+        elif command == "unmute volume":
+
+            if self.audio.unmute():
+                return "System audio unmuted, sir."
+
+            return "Sir, I was unable to unmute the system audio."
+
+        elif command == "increase volume":
+
+            if self.audio.increase_volume():
+                return self.get_volume_response()
+
+            return "Sir, I was unable to increase the volume."
+
+        elif command == "decrease volume":
+
+            if self.audio.decrease_volume():
+                return self.get_volume_response()
+
+            return "Sir, I was unable to decrease the volume."
+
+        elif command == "set volume to maximum":
+
+            if self.audio.set_volume(100):
+                return self.get_volume_response()
+
+            return "Sir, I was unable to set the volume."
+
+        elif command == "set volume to minimum":
+
+            if self.audio.set_volume(0):
+                return self.get_volume_response()
+
+            return "Sir, I was unable to set the volume."
+
+        elif command.startswith("set volume to "):
+
+            match = re.fullmatch(
+                r"set volume to (\d{1,3})(?:\s*percent|\s*%)?",
+                command
+            )
+
+            if match is None:
+                return "Sir, please provide a valid volume percentage."
+
+            percentage = int(match.group(1))
+
+            if not 0 <= percentage <= 100:
+                return "Sir, volume must be between 0 and 100 percent."
+
+            if self.audio.set_volume(percentage):
+                return self.get_volume_response()
+
+            return "Sir, I was unable to set the volume."
+
+        elif command in [
+            "is audio muted",
+            "is volume muted"
+        ]:
+
+            muted = self.audio.is_muted()
+
+            if muted is None:
+                return "Sir, I was unable to retrieve the mute status."
+
+            if muted:
+                return "Yes sir, system audio is currently muted."
+
+            return "No sir, system audio is not muted."
+
+        return None
+    
+    def get_volume_response(self):
+
+        volume = self.audio.get_volume()
+
+        if volume is None:
+            return (
+                "Sir, the volume adjustment was requested, "
+                "but I could not verify the current level."
+            )
+
+        return f"System volume is now {volume} percent, sir."

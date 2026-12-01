@@ -10,6 +10,11 @@ from core.confirmation_manager import ConfirmationManager
 import os
 from pathlib import Path
 from tools.screenshot_manager import ScreenshotManager
+from tools.workstation_manager import WorkstationManager
+from config.settings import (
+    WORKSTATION_SIMULATION_MODE,
+    WORKSTATION_POWER_DELAY
+)
 
 
 class CommandProcessor:
@@ -28,10 +33,27 @@ class CommandProcessor:
         self.confirmation_manager = ConfirmationManager(
             timeout=30
         )
+        self.workstation = WorkstationManager(
+            simulation_mode=WORKSTATION_SIMULATION_MODE
+        )
 
     def process(self, command):
         original_command = command.strip()
         command = command.lower().strip()
+
+
+        if command in [
+            "cancel shutdown",
+            "cancel restart",
+            "cancel power operation"
+        ]:
+
+            self.confirmation_manager.cancel()
+
+            result = self.workstation.cancel_power_action()
+
+            return self.format_workstation_response(result)
+
 
         # Confirmation handling
 
@@ -76,15 +98,25 @@ class CommandProcessor:
                 "Sir, the previous action has been cancelled. "
                 "Please repeat your new command."
             )
-        
+
+        #workstation control
+        workstation_response = self.process_workstation_command(
+            command
+        )
+
+        if workstation_response is not None:
+            return workstation_response
+
+        #screenshot control
+
         screenshot_response = self.process_screenshot_command(
             command
         )
 
         if screenshot_response is not None:
             return screenshot_response
-        
-        
+
+
         audio_response = self.process_audio_command(command)
 
         if audio_response is not None:
@@ -180,7 +212,7 @@ class CommandProcessor:
                 "may affect unsaved work. "
                 "Say confirm or cancel."
             )
-        
+
         elif command.startswith("restart "):
 
             application_name = command[8:].strip()
@@ -387,8 +419,46 @@ class CommandProcessor:
                 windows=parameters["windows"]
             )
 
+
+        elif action_name == "lock_workstation":
+
+            result = self.workstation.lock_workstation(
+                confirmed=True
+            )
+
+            return self.format_workstation_response(result)
+
+        elif action_name == "sleep_workstation":
+
+            result = self.workstation.sleep_workstation(
+                confirmed=True
+            )
+
+            return self.format_workstation_response(result)
+
+        elif action_name == "shutdown_workstation":
+
+            result = self.workstation.schedule_shutdown(
+                confirmed=True,
+                delay=WORKSTATION_POWER_DELAY
+            )
+
+            return self.format_workstation_response(result)
+
+        elif action_name == "restart_workstation":
+
+            result = self.workstation.schedule_restart(
+                confirmed=True,
+                delay=WORKSTATION_POWER_DELAY
+            )
+
+            return self.format_workstation_response(result)
+
+
         return "Sir, this action is not supported."
-    
+
+
+
     def process_audio_command(self, command):
 
         if command in [
@@ -482,7 +552,7 @@ class CommandProcessor:
             return "No sir, system audio is not muted."
 
         return None
-    
+
     def get_volume_response(self):
 
         volume = self.audio.get_volume()
@@ -494,7 +564,7 @@ class CommandProcessor:
             )
 
         return f"System volume is now {volume} percent, sir."
-    
+
     def process_screenshot_command(self, command):
 
         if command in [
@@ -643,7 +713,7 @@ class CommandProcessor:
                 return "Sir, I was unable to open the screenshot."
 
         return None
-    
+
     def format_screenshot_response(self, result):
 
         if not result["success"]:
@@ -668,3 +738,123 @@ class CommandProcessor:
             f"at {result['width']} by {result['height']} "
             "pixels and saved the screenshot."
         )
+
+
+    def process_workstation_command(self, command):
+
+        commands = {
+            "lock my computer": "lock_workstation",
+            "lock workstation": "lock_workstation",
+
+            "put my computer to sleep": "sleep_workstation",
+            "sleep workstation": "sleep_workstation",
+
+            "shut down my computer": "shutdown_workstation",
+            "shutdown my computer": "shutdown_workstation",
+
+            "restart my computer": "restart_workstation",
+            "restart workstation": "restart_workstation"
+        }
+
+        if command in commands:
+
+            action = commands[command]
+
+            if not self.workstation.is_supported():
+                return (
+                    "Sir, workstation control is not supported "
+                    "on this operating system."
+                )
+
+            if self.workstation.get_pending_action() is not None:
+                return (
+                    "Sir, another power operation is scheduled. "
+                    "Please cancel it first."
+                )
+
+            messages = {
+                "lock_workstation":
+                    "Sir, locking your computer requires confirmation.",
+
+                "sleep_workstation":
+                    "Sir, putting your computer to sleep may "
+                    "interrupt running tasks.",
+
+                "shutdown_workstation":
+                    "Sir, shutting down your computer may "
+                    "affect unsaved work.",
+
+                "restart_workstation":
+                    "Sir, restarting your computer may "
+                    "affect unsaved work."
+            }
+
+            self.confirmation_manager.request_confirmation(
+                action,
+                {}
+            )
+
+            return messages[action] + " Say confirm or cancel."
+
+        elif command == "workstation status":
+
+            information = (
+                self.workstation.get_workstation_information()
+            )
+
+            mode = (
+                "simulation"
+                if information["simulation_mode"]
+                else "live execution"
+            )
+
+            pending = self.workstation.get_pending_action()
+
+            if pending is None:
+                pending = "no scheduled power operations"
+            else:
+                pending = pending.replace("_", " ")
+
+            return (
+                f"Sir, workstation control is running in "
+                f"{mode} mode, with {pending}."
+            )
+
+        return None
+
+
+    def format_workstation_response(self, result):
+
+        if not result["success"]:
+            return f"Sir, {result['message']}"
+
+        if result["simulated"]:
+            return f"Sir, {result['message']}"
+
+        if result["action"] in [
+            "shutdown_workstation",
+            "restart_workstation"
+        ]:
+
+            return (
+                f"Sir, {result['message']} "
+                "You can cancel the operation before "
+                "the countdown expires."
+            )
+
+        return f"Sir, {result['message']}"
+
+
+    def cleanup(self):
+
+        self.confirmation_manager.clear()
+
+        if self.workstation.get_pending_action() is not None:
+
+            result = self.workstation.cancel_power_action()
+
+            print(f"Workstation cleanup: {result['message']}")
+
+            return result["success"]
+
+        return True

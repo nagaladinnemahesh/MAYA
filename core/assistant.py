@@ -20,15 +20,18 @@ class Maya:
         print(f"{self.name}: {message}")
         self.voice.speak(message)
 
+
     def start(self):
+
         print(f"Initializing {self.name}...")
         print(f"Version: {self.version}")
 
-        self.ears.calibrate()
-
-        self.speak("Hello sir. All systems are ready.")
-
         try:
+
+            self.ears.calibrate()
+
+            self.speak("Hello sir. All systems are ready.")
+
             while self.running:
 
                 command = self.ears.listen()
@@ -46,13 +49,37 @@ class Maya:
                     "stop",
                     "shutdown maya"
                 ]:
-                    self.speak("Goodbye sir.")
+
                     self.running = False
                     break
 
-                response = self.command_processor.process(command)
+                response = self.command_processor.process(
+                    command
+                )
+
                 self.speak(response)
 
         except KeyboardInterrupt:
+
             self.running = False
-            self.speak("Shutting down. Goodbye sir.")
+
+        finally:
+
+            self.running = False
+
+            try:
+
+                cleaned = self.command_processor.cleanup()
+
+                if cleaned:
+                    self.speak("Goodbye sir.")
+
+                else:
+                    self.speak(
+                        "Warning sir. I could not confirm "
+                        "cancellation of the scheduled operation."
+                    )
+
+            except Exception as error:
+
+                print(f"Assistant cleanup error: {error}")
